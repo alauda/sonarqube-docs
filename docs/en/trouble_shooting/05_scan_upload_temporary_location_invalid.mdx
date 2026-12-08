@@ -76,3 +76,9 @@ Wait for the new Pod to become Ready, then re-run the scan.
 
 - **Do not mount over `/opt/sonarqube/temp`.** This path is a runtime scratch area and must not be backed by a persistent volume or replaced by an emptyDir from a different container. If a custom mount has been added on top of it, removing the mount is the durable fix; Options A and B will only paper over the symptom until the next Pod restart.
 - **Disk pressure.** If the temp directory keeps disappearing or write attempts continue to fail after the directory exists, check whether the Pod's writable layer (or the volume mounted at `/opt/sonarqube/temp`, if any) has run out of space.
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

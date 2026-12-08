@@ -1,10 +1,10 @@
 # Documentation Sync Information
 
-- **Last synced**: 2026-10-08 03:44:58 UTC
+- **Last synced**: 2026-12-08 08:35:13 UTC
 - **Source repository**: alaudadevops/sonarqube-ce-operator
-- **Source commit**: [bcc99311c2e65205631dc33f96a30e3c4be73f4d](https://github.com/alaudadevops/sonarqube-ce-operator/commit/bcc99311c2e65205631dc33f96a30e3c4be73f4d)
+- **Source commit**: [fdea3f1ee96e4b27288a0c226fae64bf8585c03b](https://github.com/alaudadevops/sonarqube-ce-operator/commit/fdea3f1ee96e4b27288a0c226fae64bf8585c03b)
 - **Triggered by**: kycheng
-- **Workflow run**: [#50](https://github.com/alaudadevops/sonarqube-ce-operator/actions/runs/37724177605)
+- **Workflow run**: [#51](https://github.com/alaudadevops/sonarqube-ce-operator/actions/runs/48020963758)
 
 ## Files synced:
 - docs/

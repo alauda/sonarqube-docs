@@ -110,3 +110,9 @@ If the index is reset and the Pod still fails to start, the failure is not an El
 - **Storage space.** Both failure modes are commonly triggered by the data volume running out of disk. Before deciding the index is corrupted, check `df -h /opt/sonarqube/data` inside the Pod (or the equivalent path on the node) and increase the volume size if it is full.
 - **Backups.** The `es8.bak` directory created in Option B can be deleted once SonarQube is stable again. Keep it until then in case rollback is needed.
 - **Official guidance.** SonarQube's documented procedure for forcing an Elasticsearch reindex is the upstream reference for this scenario: see [Reindexing](https://docs.sonarsource.com/sonarqube/latest/instance-administration/reindexing/).
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

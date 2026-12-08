@@ -1,5 +1,5 @@
-title: Alauda Build of SonarQube Docs
-logoText: Alauda Build of SonarQube Docs
+title: Alauda Toolchain Code Quality E1 Docs
+logoText: Alauda Toolchain Code Quality E1 Docs
 lang: en
 api:
   crds:
@@ -34,7 +34,7 @@ translate:
   userPrompt: |
     - 以下术语请保持不要翻译
       * ACP
-      * Alauda Build of SonarQube
+      * Alauda Toolchain Code Quality E1
       * Administrator
       * Marketplace
       * Operator Hub

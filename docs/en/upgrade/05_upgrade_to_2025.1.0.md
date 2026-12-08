@@ -1,4 +1,4 @@
-# SonarQube Upgrade Guide from 9.9.5.1 to 2025.1.0 (Alauda Build of SonarQube Operator Version 2025.1.z)
+# SonarQube Upgrade Guide from 9.9.5.1 to 2025.1.0 (Alauda Toolchain Code Quality E1 Operator Version 2025.1.z)
 
 ## Overview
 
@@ -192,7 +192,7 @@ spec:
 #### 2.4 Other Configurations
 
 - **Retain Plugins**: The new version needs to retain the old version plugins. Add configuration spec.helmValues.plugins.deleteDefaultPlugins as false
-- SSO Configuration Migration: Reconfigure according to [Deployment Document: SSO Configuration](../install/03_sonarqube_deploy.md#SSO-Configuration)
+- SSO Configuration Migration: Reconfigure according to [Deployment Document: SSO Configuration](../install/03_sonarqube_deploy.mdx#SSO-Configuration)
 - Resources Configuration Migration: Configure the new instance's spec.helmValues.resources based on the old instance's spec.resourceAssign
 - helmValues Configuration Migration: Most of the data in the old instance's helmValues can be directly migrated to the new instance's helmValues. For example, spec.helmValues.jvmOpts can be directly migrated to the new instance's spec.helmValues.jvmOpts.
 
@@ -260,4 +260,10 @@ Check the following to ensure the upgrade was successful:
 ## Reference Documents
 
 - [SonarQube Backup Documentation](../howto/04_sonarqube_backup.md)
-- [SonarQube Deployment Documentation](../install/03_sonarqube_deploy.md)
+- [SonarQube Deployment Documentation](../install/03_sonarqube_deploy.mdx)
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

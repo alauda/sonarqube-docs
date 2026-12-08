@@ -80,3 +80,9 @@ If the new flags do not appear, the most likely cause is that Step 2 was skipped
 - **Keep `-Xmx` strictly below the Pod's memory limit.** A rough rule of thumb is `sum(web + ce + search -Xmx) + 25% headroom ≤ container memory limit`. Setting heaps that add up to the limit (or exceed it) leads to the Pod being OOM-killed when the JVM legitimately uses its full heap plus off-heap memory.
 - **Search heap.** Elasticsearch performs best with `-Xms` equal to `-Xmx`. Setting only `-Xmx` for `sonar.search.javaOpts` lets the heap resize at runtime, which causes brief stalls during large analyses.
 - **`HeapDumpOnOutOfMemoryError`.** Adding `-XX:+HeapDumpOnOutOfMemoryError` is recommended for the Web and Compute Engine processes when investigating intermittent OOM failures. The dump is written under the SonarQube working directory inside the Pod; copy it out with `kubectl cp` before the Pod is recreated.
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

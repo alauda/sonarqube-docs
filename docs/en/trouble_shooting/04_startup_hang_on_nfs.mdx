@@ -104,3 +104,9 @@ kubectl -n <NAMESPACE> get pods -w
 - **`nolock` is safe for a single-Pod SonarQube.** SonarQube runs as a single Pod against its data volume, so process-local locks are sufficient. Do not use `nolock` for workloads that genuinely need cross-node coordination through NFS locks.
 - **NFSv4.** On NFSv4, file locking is part of the protocol itself and does not require `rpc.lockd` / `rpc.statd`. If the export is reachable as NFSv4 (`vers=4` / `vers=4.1`) and locking still hangs, look for an unrelated cause before applying `nolock`.
 - **Reference.** Red Hat's documentation of NFS mount options describes `nolock` and the rest of the option set: [Mounting NFS shares](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/managing_file_systems/mounting-nfs-shares_managing-file-systems).
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

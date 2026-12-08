@@ -1,0 +1,247 @@
+---
+title: Import Language Analyzers
+weight: 160
+---
+
+The SonarQube instances deployed by this operator do not include the SonarSource language analyzers (Java, JavaScript/TypeScript, Python, C#, Go and others). Without them SonarQube starts normally but cannot analyze source code. Obtain the analyzers from SonarSource's official distribution channels and install them into each instance. You are responsible for complying with the license terms under which SonarSource distributes them.
+
+This how-to downloads the analyzers from Maven Central (or an internal proxy of it) and copies them into the instance. The SonarQube Marketplace (**Administration > Marketplace**) does not offer the SonarSource language analyzers, so they cannot be installed from there.
+
+## Prerequisites
+
+- A running SonarQube instance managed by this operator, and admin access to it. If the instance is being upgraded from a version that still included the analyzers (v2025.1.z, v2026.1.3 and earlier), install them only after the upgrade: SonarQube does not start when an analyzer in `extensions/plugins` has the same key as an included one.
+- `/opt/sonarqube/extensions` must be persistent. Instances created from the production template (PVC) or the quickstart template (node local path) meet this requirement. Without persistence, installed analyzers are lost whenever the Pod is recreated.
+- `spec.helmValues.plugins.deleteDefaultPlugins` must be `false`, which is the default. If your `Sonarqube` CR sets it to `true` (for example, copied from older documentation), remove the setting first; otherwise every Pod start deletes all installed plugins.
+
+  ```bash
+  kubectl -n <namespace> get sonarqube <name> -o jsonpath='{.spec.helmValues.plugins}'
+  ```
+
+## Install the analyzers
+
+You need a machine with internet access (Linux or macOS, with `bash` and `curl`) to download the analyzers, and a machine that can run `kubectl` against the cluster to install them; they can be the same machine. In an air-gapped environment, download on a machine with internet access and transfer the result.
+
+### Step 1 — Write the analyzer list \{#write-the-analyzer-list}
+
+Check the SonarQube version of the instance:
+
+```bash
+kubectl -n <namespace> get sonarqube <name> -o jsonpath='{.status.currentVersion}{"\n"}'
+```
+
+Pick the list for that version from [Analyzer versions by SonarQube version](#analyzer-versions) and write it to a file. For SonarQube 2026.1:
+
+```bash
+cat > sonarqube-2026.1-analyzers.txt <<'EOF'
+# groupId:artifactId:version[:classifier] -- analyzers for SonarQube 2026.1
+org.sonarsource.dotnet:sonar-csharp-plugin:10.17.0.131074
+org.sonarsource.dotnet:sonar-vbnet-plugin:10.17.0.131074
+org.sonarsource.flex:sonar-flex-plugin:2.16.0.6009
+org.sonarsource.go:sonar-go-plugin:1.31.0.4938
+org.sonarsource.html:sonar-html-plugin:3.22.0.7011
+org.sonarsource.java:sonar-java-plugin:8.22.0.41895
+org.sonarsource.java:sonar-java-symbolic-execution-plugin:8.16.3.1589
+org.sonarsource.jacoco:sonar-jacoco-plugin:1.4.0.4946
+org.sonarsource.javascript:sonar-javascript-plugin:11.7.1.36988:multi
+org.sonarsource.php:sonar-php-plugin:3.53.0.15220
+org.sonarsource.plugins.cayc:sonar-cayc-plugin:2.6.0.3665
+org.sonarsource.python:sonar-python-plugin:5.31.0.36502
+org.sonarsource.kotlin:sonar-kotlin-plugin:3.3.1.7792
+org.sonarsource.slang:sonar-ruby-plugin:1.21.1.1877
+org.sonarsource.rust:sonar-rust-plugin:1.2.0.1339
+org.sonarsource.slang:sonar-scala-plugin:1.20.1.1884
+org.sonarsource.xml:sonar-xml-plugin:2.14.2.7437
+org.sonarsource.iac:sonar-iac-plugin:2.4.0.18716
+org.sonarsource.text:sonar-text-plugin:2.49.0.12346
+EOF
+```
+
+Delete the lines of analyzers you do not need. Keep the two Java lines together: `sonar-java-symbolic-execution-plugin` requires `sonar-java-plugin`.
+
+**arm64 nodes.** The `multi` build of the JavaScript / TypeScript / CSS analyzer does not contain a Node.js runtime for arm64. Check the architecture of the SonarQube Pod:
+
+```bash
+kubectl -n <namespace> exec deploy/<name>-sonarqube -c sonarqube -- uname -m
+```
+
+If it prints `aarch64`, switch that analyzer to the `linux-arm64` build:
+
+```bash
+sed -i.bak 's/^\(org\.sonarsource\.javascript:sonar-javascript-plugin:[^:]*\):multi$/\1:linux-arm64/' sonarqube-2026.1-analyzers.txt
+```
+
+### Step 2 — Download the analyzers
+
+Create the download script:
+
+```bash
+cat > download-analyzers.sh <<'EOF'
+#!/usr/bin/env bash
+# Download the analyzers listed in <analyzer list> from a Maven repository.
+# Usage: ./download-analyzers.sh <analyzer list> [output directory]
+# MAVEN_REPO_URL selects another Maven repository, for example an internal Maven Central proxy.
+set -euo pipefail
+list=${1:?usage: download-analyzers.sh <analyzer list> [output directory]}
+out=${2:-analyzers}
+repo=${MAVEN_REPO_URL:-https://repo1.maven.org/maven2}
+if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
+mkdir -p "$out"
+while IFS=: read -r group artifact version classifier; do
+  case "$group" in ''|'#'*) continue ;; esac
+  name="$artifact-$version${classifier:+-$classifier}"
+  echo "downloading $name.jar"
+  curl --fail --location --retry 3 --silent --show-error -o "$out/$name.jar" \
+    "$repo/${group//.//}/$artifact/$version/$name.jar"
+done < <(tr -d '\r' < "$list")
+(cd "$out" && $sum *.jar > SHA256SUMS)
+echo "downloaded $(ls "$out"/*.jar | wc -l | tr -d ' ') analyzers to $out/"
+EOF
+chmod +x download-analyzers.sh
+```
+
+Run it:
+
+```bash
+./download-analyzers.sh sonarqube-2026.1-analyzers.txt analyzers
+```
+
+The result is the `analyzers` directory with the JAR files and a `SHA256SUMS` file. If the machine reaches Maven Central only through a proxy repository, set `MAVEN_REPO_URL`, for example `MAVEN_REPO_URL=https://nexus.example.com/repository/maven-central ./download-analyzers.sh sonarqube-2026.1-analyzers.txt analyzers`.
+
+Copy the whole `analyzers` directory to the machine that runs `kubectl`, for example packed with `tar czf analyzers.tgz analyzers`.
+
+### Step 3 — Copy the analyzers into the Pod
+
+Create the install script on the machine that runs `kubectl`:
+
+```bash
+cat > install-analyzers.sh <<'EOF'
+#!/usr/bin/env bash
+# Copy the analyzers in <analyzer directory> into a SonarQube instance and restart it.
+# Older versions of the same analyzers are removed first: SonarQube does not start
+# when it finds two versions of one plugin.
+# Usage: ./install-analyzers.sh <namespace> <instance name> [analyzer directory]
+set -euo pipefail
+ns=${1:?usage: install-analyzers.sh <namespace> <instance name> [analyzer directory]}
+name=${2:?usage: install-analyzers.sh <namespace> <instance name> [analyzer directory]}
+dir=${3:-analyzers}
+plugins=/opt/sonarqube/extensions/plugins
+if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
+(cd "$dir" && $sum -c SHA256SUMS)
+
+pod=$(kubectl -n "$ns" get pod -l app=sonarqube,release="$name" --field-selector=status.phase=Running \
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[*].name}{"\n"}{end}' \
+  | awk '{for (i = 2; i <= NF; i++) if ($i == "sonarqube") {print $1; exit}}')
+[ -n "$pod" ] || { echo "no running SonarQube Pod for instance $name in namespace $ns" >&2; exit 1; }
+echo "installing into Pod $pod"
+
+for jar in "$dir"/*.jar; do
+  file=${jar##*/}
+  plugin=${file%-[0-9]*}
+  kubectl -n "$ns" exec "$pod" -c sonarqube -- sh -c \
+    'cd "$1" && for old in "$2"-[0-9]*.jar; do if [ -f "$old" ] && [ "$old" != "$3" ]; then rm -f "$old" && echo "removed $old"; fi; done' \
+    sh "$plugins" "$plugin" "$file"
+  kubectl -n "$ns" cp "$jar" "$pod:$plugins/$file" -c sonarqube
+  echo "copied $file"
+done
+
+kubectl -n "$ns" rollout restart deployment "$name-sonarqube"
+kubectl -n "$ns" rollout status deployment "$name-sonarqube" --timeout=15m
+EOF
+chmod +x install-analyzers.sh
+```
+
+Run it with the namespace and the name of the `Sonarqube` instance:
+
+```bash
+./install-analyzers.sh <namespace> <name> analyzers
+```
+
+The script verifies the checksums, copies every JAR into `/opt/sonarqube/extensions/plugins` of the running SonarQube container, and restarts the instance. SonarQube may take a few minutes after the restart before it reports `UP`.
+
+## Verify
+
+Open **Administration > Marketplace > Installed** and confirm that the analyzers are listed, or check from the command line:
+
+```bash
+kubectl -n <namespace> exec deploy/<name>-sonarqube -c sonarqube -- \
+  curl -s -u admin:<password> http://localhost:9000/api/plugins/installed
+```
+
+Run an analysis of a project; the scanner log shows one sensor per language, for example `Sensor Python Sensor [python]`.
+
+## Analyzer versions by SonarQube version \{#analyzer-versions}
+
+Analyzer versions are tied to the SonarQube version: install the list that matches `status.currentVersion` of the instance. Analyzers built for another SonarQube version may fail to load or break SonarQube startup. When a new SonarQube version is supported, its list is added to this table.
+
+| SonarQube version | Analyzer list |
+| ----------------- | ------------- |
+| 2026.1 | [Step 1](#write-the-analyzer-list) (`sonarqube-2026.1-analyzers.txt`) |
+
+The analyzers in the 2026.1 list:
+
+| Analyzer | Maven coordinates (`group:artifact:version[:classifier]`) |
+| -------- | --------------------------------------------------------- |
+| C# | `org.sonarsource.dotnet:sonar-csharp-plugin:10.17.0.131074` |
+| VB.NET | `org.sonarsource.dotnet:sonar-vbnet-plugin:10.17.0.131074` |
+| Flex | `org.sonarsource.flex:sonar-flex-plugin:2.16.0.6009` |
+| Go | `org.sonarsource.go:sonar-go-plugin:1.31.0.4938` |
+| HTML | `org.sonarsource.html:sonar-html-plugin:3.22.0.7011` |
+| Java | `org.sonarsource.java:sonar-java-plugin:8.22.0.41895` |
+| Java symbolic execution | `org.sonarsource.java:sonar-java-symbolic-execution-plugin:8.16.3.1589` |
+| JaCoCo | `org.sonarsource.jacoco:sonar-jacoco-plugin:1.4.0.4946` |
+| JavaScript / TypeScript / CSS | `org.sonarsource.javascript:sonar-javascript-plugin:11.7.1.36988:multi` (`:linux-arm64` on arm64 nodes) |
+| PHP | `org.sonarsource.php:sonar-php-plugin:3.53.0.15220` |
+| Clean as You Code | `org.sonarsource.plugins.cayc:sonar-cayc-plugin:2.6.0.3665` |
+| Python | `org.sonarsource.python:sonar-python-plugin:5.31.0.36502` |
+| Kotlin | `org.sonarsource.kotlin:sonar-kotlin-plugin:3.3.1.7792` |
+| Ruby | `org.sonarsource.slang:sonar-ruby-plugin:1.21.1.1877` |
+| Rust | `org.sonarsource.rust:sonar-rust-plugin:1.2.0.1339` |
+| Scala | `org.sonarsource.slang:sonar-scala-plugin:1.20.1.1884` |
+| XML | `org.sonarsource.xml:sonar-xml-plugin:2.14.2.7437` |
+| IaC (Terraform, Kubernetes, Docker, ...) | `org.sonarsource.iac:sonar-iac-plugin:2.4.0.18716` |
+| Text and secrets | `org.sonarsource.text:sonar-text-plugin:2.49.0.12346` |
+
+### After upgrading SonarQube
+
+Analyzers are not upgraded together with the instance. After the instance is upgraded to another SonarQube version, write the list for the new version, download it, and run `install-analyzers.sh` again; it replaces the older versions of each analyzer. Install the analyzers before running new analyses: an analysis that runs without them raises no issues for those languages and closes the issues raised earlier by their rules.
+
+### SonarQube does not start: two versions of a plugin
+
+**Symptom:** after a restart the SonarQube Pod keeps restarting, and its log contains:
+
+```text
+Found two versions of the plugin '<plugin name>' [<key>] in the directory 'extensions/plugins'. Please remove <file 1> or <file 2>.
+```
+
+**Cause:** two JAR files of the same analyzer are in `extensions/plugins`, for example after a new version was copied in without removing the old one.
+
+**Fix:** remove the older of the two files named in the message. SonarQube is not running, so the file cannot be removed through the SonarQube container. Start a helper Pod on the same node that mounts the same volume, remove the older file, and delete the helper Pod:
+
+```bash
+NS=<namespace>
+NAME=<name>
+NODE=$(kubectl -n $NS get pod -l app=sonarqube,release=$NAME -o jsonpath='{.items[0].spec.nodeName}')
+IMAGE=$(kubectl -n $NS get deploy $NAME-sonarqube -o jsonpath='{.spec.template.spec.containers[0].image}')
+VOLUME=$(kubectl -n $NS get deploy $NAME-sonarqube -o jsonpath='{.spec.template.spec.volumes[?(@.name=="sonarqube")]}')
+kubectl -n $NS run $NAME-plugin-fix --image=$IMAGE --restart=Never --overrides="{
+  \"spec\": {\"nodeName\": \"$NODE\", \"volumes\": [$VOLUME],
+    \"containers\": [{\"name\": \"fix\", \"image\": \"$IMAGE\", \"command\": [\"sleep\", \"3600\"],
+      \"volumeMounts\": [{\"name\": \"sonarqube\", \"mountPath\": \"/data\"}]}]}}"
+kubectl -n $NS wait --for=condition=Ready pod/$NAME-plugin-fix --timeout=5m
+kubectl -n $NS exec $NAME-plugin-fix -- ls /data/extensions/plugins
+kubectl -n $NS exec $NAME-plugin-fix -- rm /data/extensions/plugins/<older file>
+kubectl -n $NS delete pod $NAME-plugin-fix
+```
+
+The SonarQube Pod starts again at its next restart attempt; run `kubectl -n $NS delete pod -l app=sonarqube,release=$NAME` to restart it right away.
+
+## Notes
+
+- **Plugins shipped with the instance.** The branch analysis, OIDC authentication and SpotBugs plugins are copied in from the plugin package on every Pod start and replace any other version of themselves, including an update installed from the Marketplace; do not remove or replace them manually.
+- **Instances without persistence.** If `/opt/sonarqube/extensions` is not on a persistent volume, the installed analyzers are lost whenever the Pod is recreated and have to be installed again.
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

@@ -37,18 +37,6 @@ Pre-deployment resource planning involves making decisions before deployment tha
 
 For more recommendations on environmental resources, please refer to the official documentation: https://docs.sonarsource.com/sonarqube-community-build/server-installation/server-host-requirements
 
-#### Sizing compute resources by code base size
-
-Size the CPU and memory of a SonarQube instance according to the amount of code it analyzes:
-
-- **Up to 1 million lines of code**: 2 CPU cores and 8 Gi memory are sufficient. This follows the small-size recommendation in the official [SonarQube Community Build server host requirements](https://docs.sonarsource.com/sonarqube-community-build/server-installation/server-host-requirements), which calls for 2 cores and at least 4 GB of memory, with 8 GB recommended for production.
-- **More than 1 million lines of code**: for a large-scale installation (up to 50 million lines of code), the same official host requirements call for 4 CPU cores and 16 GB of memory.
-- The `Production Template` (8 CPU cores, 16 Gi memory) is intended for these larger code bases.
-
-SonarQube Community Build processes analysis reports with a single Compute Engine worker, so adding CPU cores does not increase analysis throughput proportionally.
-
-When you change the memory limit, keep it consistent with the JVM heap settings of the Web, Compute Engine, and Search processes: the sum of their `-Xmx` values plus 25% headroom must fit within the container memory limit. See [Customize JVM Options](../howto/06_customize_jvm_options.mdx) for how to set the heap of each process.
-
 #### Do not use network storage as a storage backend
 
 Do not use network storage-backed StorageClass, PVC, or other remote-mounted storage for SonarQube persistence in production environments. SonarQube uses Elasticsearch internally, and the official SonarSource host requirements state that remote-mounted storage, such as NFS, SMB/CIFS, or NAS, should not be used for the SonarQube `data` directory because it is often slower, has higher latency variance, and becomes a single point of failure. The official document also describes the affected path as `<sonarqubeHome>/data`, where Elasticsearch indices are stored and where high I/O performance is required.
@@ -75,7 +63,7 @@ This template is used to quickly create a Production SonarQube instance, suitabl
 
 - Compute resources: 8 CPU cores, 16 Gi memory
 - Storage: Use PVC storage, configure the storage class
-- Network access: Use Domain to access the service.
+- Network access: Use Domain to access the service, through Ingress or Gateway API. When choosing Gateway API, select an existing `Gateway`, in the instance namespace or another one (see [Gateway API Access](#gateway-api-access)).
 
 ### Deploying from YAML
 
@@ -99,9 +87,10 @@ For more information, refer to [Resource description in SonarQube Chart](https:/
 
 #### Network Configuration
 
-Network configurations are categorized into two types:
+Network configurations are categorized into three types:
 
 - Network configuration based on ingress
+- Network configuration based on Gateway API
 - Network configuration based on NodePort
 
 Network configuration based on ingress supports both https and http protocols. An ingress controller needs to be deployed in the cluster in advance.
@@ -118,6 +107,62 @@ spec:
           hosts:
             - test-ingress-http.example.com
 ```
+
+##### Gateway API Access \{#gateway-api-access}
+
+In clusters that provide Gateway API but no Ingress controller, expose the instance through an `HTTPRoute` attached to an existing `Gateway`.
+
+Prerequisites:
+
+- The cluster has the Gateway API CRDs and a Gateway controller installed (for example, Envoy Gateway), and a `GatewayClass` is available.
+- A `Gateway` exists, either in the same namespace as the SonarQube instance or in another one (for example, a shared Gateway). It must have an `HTTP` listener whose `hostname` is empty or matches the instance domain name, and its `allowedRoutes` must accept routes from the instance namespace.
+- The `Gateway` has been assigned an address (`status.addresses`), and the domain name resolves to it. How the `Gateway` is exposed (LoadBalancer, NodePort, or `hostNetwork` on bare metal) is configured on the platform side; see <ExternalSiteLink name="acp" href="networking/functions/configure_gatewayapi_gateway.html" children="Configure Gateway" /> and <ExternalSiteLink name="acp" href="networking/how_to/tasks_for_envoy_gateway.html" children="Envoy Gateway tasks" />.
+
+A minimal `Gateway` example:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: sonarqube-gateway
+  namespace: sonarqube # Same namespace as the SonarQube instance
+spec:
+  gatewayClassName: <gateway-class> # GatewayClass provided by the cluster
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+```
+
+Gateway API access configuration snippet:
+
+```yaml
+spec:
+  externalURL: http://sonarqube.example.com
+  helmValues:
+    ingress:
+      enabled: false # Disable ingress access
+    httproute:
+      enabled: true # Create an HTTPRoute for the SonarQube service
+      gateway: sonarqube-gateway # Existing Gateway
+      # gatewayNamespace: gateway-system # Only when the Gateway is in another namespace
+      hostnames:
+        - sonarqube.example.com # Domain name
+```
+
+Notes:
+
+- For a `Gateway` in another namespace, set `httproute.gatewayNamespace` and let the listener accept the instance namespace, for example `allowedRoutes.namespaces.from: All`, or `Selector` with a label that the instance namespace carries. No `ReferenceGrant` is needed for attaching a route to a `Gateway`; `allowedRoutes` is what decides.
+- The `HTTPRoute` is attached to the `Gateway` as a whole and does not select a listener, so it is accepted by every listener of that `Gateway` that matches the domain name. Keep the `Gateway` dedicated to HTTP traffic for this instance, or restrict its listeners with `hostname` and `allowedRoutes`.
+- If users reach the `HTTP` listener on a port other than 80 (for example, the `Gateway` Service is a `NodePort`), include that port in `spec.externalURL` (for example, `http://sonarqube.example.com:30080`).
+- TLS is terminated at the `Gateway`: add an `HTTPS` listener that references the certificate secret to the `Gateway`, and use an `https://` `spec.externalURL`.
+- The `HTTPRoute` does not set timeouts or body size limits, so the defaults of the Gateway controller apply instead of the Ingress annotations. With Envoy Gateway the default request timeout is 15 seconds, so a response that takes longer than that to transfer is cut off, for example when the scanner downloads its JRE or plugins over a slow network. Raise the timeout with a `BackendTrafficPolicy` that targets the `HTTPRoute` (`spec.timeout.http.requestTimeout`), and use a `ClientTrafficPolicy` for client-side limits. See <ExternalSiteLink name="acp" href="networking/functions/configure_gatewayapi_policy.html" children="Configure Gateway API policies" />.
+- The production template covers the common case: one `HTTPRoute` for the instance domain, sending all paths to the SonarQube service. For anything else (extra match rules, header or path rewrites, timeouts), deploy from YAML and set `httproute.rules`. Setting `rules` replaces the default rule, so include the `backendRefs` to the SonarQube service (port 9000) yourself.
+- Check that the route is accepted with `kubectl -n <namespace> get httproute -o yaml` (`status.parents[].conditions` should contain `Accepted` and `ResolvedRefs` with status `True`).
+- To switch an existing instance from Ingress to Gateway API, see [Migrate an Existing Instance from Ingress to Gateway API](../howto/09_migrate_ingress_to_gateway.mdx).
 
 Network configuration based on NodePort:
 
@@ -251,7 +296,7 @@ spec:
       existingClaim: sonarqube-pvc
 ```
 
-### SSO Configuration {#SSO-Configuration}
+### SSO Configuration \{#SSO-Configuration}
 
 Configuring SSO involves the following steps:
 
@@ -260,7 +305,7 @@ Register an SSO authentication client in the global cluster
 - Create the following OAuth2Client resource in the global cluster to register the SSO authentication client.
 - Configure the SonarQube instance to use SSO authentication
 
-<!-- lint ignore code-block-split-list -->
+{/* lint ignore code-block-split-list */}
 
 ```yaml
 apiVersion: dex.coreos.com/v1
@@ -344,3 +389,9 @@ spec:
       sonar.cluster.node.es.host: '[::1]'
       sonar.web.javaAdditionalOpts: '-javaagent:/opt/sonarqube/extensions/plugins/sonarqube-community-branch-plugin-26.1.0.jar=web -Djava.net.preferIPv6Addresses=true'
 ```
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

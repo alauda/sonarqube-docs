@@ -10,15 +10,48 @@ The maintenance period for version **v2026.1.z** is from March 30, 2026 to March
 
 ## Compatibility and support matrix
 
-The following table shows the compatibility and support matrix between the Alauda Build of SonarQube operator and ACP versions.
+The following table shows the compatibility and support matrix between the Alauda Toolchain Code Quality E1 operator and ACP versions.
 
-| Alauda Build of SonarQube Operator Version | SonarQube Version |  ACP Version |
+| Alauda Toolchain Code Quality E1 Operator Version | SonarQube Version |  ACP Version |
 | --------------------------------- | --------------- | --------------- |
+| v2026.1.4                        | v2026.1.0         | v4.0,v4.1,v4.2,v4.3,v4.4,v4.5 |
 | v2026.1.3                        | v2026.1.0         | v4.0,v4.1,v4.2,v4.3,v4.4 |
 | v2026.1.2                        | v2026.1.0         | v4.0,v4.1,v4.2,v4.3 |
 | v2026.1.1                        | v2026.1.0         | v4.0,v4.1,v4.2,v4.3 |
 | v2026.1.0                        | v2026.1.0         | v4.0,v4.1,v4.2 |
 
+
+## v2026.1.4
+
+### Breaking Changes
+
+**The SonarSource language analyzers are no longer included.** Starting with this release, the SonarQube instances deployed by this operator do not include the SonarSource language analyzers (Java, JavaScript/TypeScript, Python, C#, Go, PHP, Kotlin and others). After installation or upgrade, you must download the required analyzer JARs yourself and import them into SonarQube; the Marketplace does not provide these artifacts. Follow [Import Language Analyzers](../howto/08_import_language_analyzers.md).
+
+Impact:
+
+- **New instances** start without any language analyzer and cannot analyze source code until the analyzers are installed.
+- **Existing instances upgraded from v2025.1.z, or from v2026.1.3 and earlier,** lose the analyzers that the previous version included. After the upgrade, projects in those languages cannot be analyzed until the analyzers are installed again.
+- Install the analyzers before running new analyses on existing projects: an analysis that runs without them raises no issues for those languages and closes the issues previously raised by their rules.
+
+What to do:
+
+1. Right after the instance is upgraded to this version, download the analyzers and copy them into the instance as described in [Import Language Analyzers](../howto/08_import_language_analyzers.md). The SonarQube Marketplace does not offer them. Do not install them before the upgrade: earlier versions include the analyzers, and SonarQube does not start when the same analyzer is also in `extensions/plugins`.
+2. Keep `spec.helmValues.plugins.deleteDefaultPlugins` unset or `false` (the default is now `false`). When it is `true`, every Pod start deletes the installed analyzers.
+
+### Features and Enhancements
+
+- **Product name:** the operator is now listed as **Alauda Toolchain Code Quality E1**, with a neutral icon. Technical identifiers (CRD group and kind, package and image names) are unchanged.
+- **Plugins kept across restarts:** `plugins.deleteDefaultPlugins` now defaults to `false`, so analyzers that you install survive Pod restarts. When a packaged plugin is upgraded, its older copy is replaced instead of being left next to the new one.
+- **Gateway API only deployments:** The production template can now deploy SonarQube with Gateway API resources when an ingress controller is not required. A Gateway may also be placed in another namespace when the platform setup requires it.
+- **Security Updates:** This release includes important security patches to address potential vulnerabilities in the operator and its dependencies.
+
+### Fixed Issues
+
+{/* release-notes-for-bugs?template=fixed&project=DEVOPS&version=v2026.1.4 */}
+
+### Known Issues
+
+{/* release-notes-for-bugs?template=unfixed&project=DEVOPS&version=v2026.1.4 */}
 
 ## v2026.1.3
 
@@ -85,3 +118,9 @@ To know more about SonarQube v2026.1.0 features, please visit [SonarQube v2026.1
 ### Known Issues
 
 {/* release-notes-for-bugs?template=unfixed&project=DEVOPS&version=v2026.1.0 */}
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.

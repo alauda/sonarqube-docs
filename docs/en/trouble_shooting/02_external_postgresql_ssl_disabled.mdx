@@ -76,3 +76,9 @@ kubectl -n <NAMESPACE> rollout restart deployment <RELEASE>-sonarqube
 
 - Disabling SSL is appropriate when SonarQube and PostgreSQL communicate over a trusted private network. For deployments where the database traffic crosses an untrusted boundary, configure SSL on the PostgreSQL side and leave `sslmode` off the URL (the driver's default of `prefer` will then succeed).
 - The supported `sslmode` values follow the standard libpq convention (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`). Pick the value that matches the database's actual TLS configuration.
+
+---
+
+SonarQube® and SonarSource® are registered trademarks of SonarSource S.A.
+
+Alauda is an independent vendor. This product is not affiliated with, endorsed by, or sponsored by SonarSource S.A. All trademarks are the property of their respective owners and are used here for identification purposes only.
