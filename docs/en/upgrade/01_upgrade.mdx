@@ -39,10 +39,10 @@ To safely upgrade your SonarQube version to a new version, please note the follo
 1. Before upgrading the SonarQube instance, please complete the data backup of the instance.
 2. Upgrading SonarQube takes some time, depending on the SonarQube data size and the version gap between the current version and target version (number of upgrades)
 3. The instance will be unavailable during the upgrade process.
-4. The language analyzers are no longer included. Instances upgraded from 2025.1.z, or from an earlier 2026.1.z release that still included them, start without any analyzer and cannot analyze code until you install them again; see [Import Language Analyzers](../howto/08_import_language_analyzers.md). If the instance sets `spec.helmValues.plugins.deleteDefaultPlugins: true`, remove that setting first, otherwise the installed analyzers are deleted whenever the Pod starts.
+4. Starting with operator v2026.1.4, the language analyzers are no longer included. Upgraded instances cannot analyze code until you install them, and analyses run in the meantime close existing issues; see [Installing Language Analyzers After the Upgrade](#install-language-analyzers).
 :::
 
-When upgrading, you need to upgrade the <ExternalSiteLink name="acp" href="extend/operator.html#upgrading-operators" children="Operator" /> version and instance version in sequence according to the upgrade path. Upgrading the Operator will not automatically upgrade the instance version, and the upgraded Operator will not manage old SonarQube instances, so you need to manually trigger the instance upgrade in time.
+When upgrading, you need to upgrade the <ExternalSiteLink name="acp" href="extend/operator.html#upgrading-operators" children="Operator" /> version and instance version in sequence according to the upgrade path. Upgrading the Operator will not automatically upgrade the instance version, and the upgraded Operator will not manage old SonarQube instances, so you need to manually trigger the instance upgrade in time. If the target version is v2026.1.4 or later, install the language analyzers afterwards as described in [Installing Language Analyzers After the Upgrade](#install-language-analyzers).
 
 ## Upgrading Instances
 
@@ -53,6 +53,17 @@ Go to the `Administrator` -> `Marketplace` -> `Operator Hub` page, switch to the
 ### Upgrading Instances via YAML
 
 Go to the `Administrator` -> `Clusters` -> `Resources` page, switch to the target cluster and search for the `sonarqube` resource type, edit the instance resource you want to upgrade, modify the `spec.version` field to the desired instance version, and save it.
+
+## Installing Language Analyzers After the Upgrade \{#install-language-analyzers}
+
+Starting with operator v2026.1.4, the SonarQube instances deployed by this operator do not include the SonarSource language analyzers (Java, JavaScript/TypeScript, Python, C#, Go and others). After upgrading from operator v2025.1.z, or from v2026.1.3 and earlier, SonarQube starts normally but cannot analyze source code until the analyzers are installed.
+
+Once the upgrade has completed and the instance Pod is running the new version, follow [Import Language Analyzers](../howto/08_import_language_analyzers.md) to download the analyzers and install them into the instance. Note the following:
+
+- Install the analyzers before running new analyses on existing projects: an analysis that runs without them raises no issues for those languages and closes the issues previously raised by their rules.
+- Install the analyzers only after the upgrade has finished. SonarQube does not start when an analyzer in `extensions/plugins` has the same key as one included in the previous version.
+- If the `Sonarqube` resource sets `spec.helmValues.plugins.deleteDefaultPlugins: true`, remove that setting first; otherwise the installed analyzers are deleted whenever the Pod starts.
+- The SonarQube Marketplace (**Administration > Marketplace**) does not offer these analyzers, so they cannot be installed from there.
 
 ---
 
